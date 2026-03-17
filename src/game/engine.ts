@@ -132,11 +132,14 @@ export class SphahBlastOrbitEngine {
       this.paddle.targetX = Math.max(0, Math.min(this.width - this.paddle.w, x - this.paddle.w / 2));
     };
 
-    this.canvas.addEventListener('mousemove', (e) => handleMove(e.clientX));
-    this.canvas.addEventListener('touchmove', (e) => {
+    const handleTouch = (e: TouchEvent) => {
       e.preventDefault();
       handleMove(e.touches[0].clientX);
-    }, { passive: false });
+    };
+
+    this.canvas.addEventListener('mousemove', (e) => handleMove(e.clientX));
+    this.canvas.addEventListener('touchstart', handleTouch, { passive: false });
+    this.canvas.addEventListener('touchmove', handleTouch, { passive: false });
 
     this.canvas.addEventListener('click', () => {
       if (this.state === 'menu' || this.state === 'modeSelect') {

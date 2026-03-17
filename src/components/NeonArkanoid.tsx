@@ -12,14 +12,33 @@ const CANVAS_H = 800;
 
 export default function SphahBlastOrbit() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<SphahBlastOrbitEngine | null>(null);
   const [gameState, setGameState] = useState<GameState>('menu');
   const [gameData, setGameData] = useState<GameData | null>(null);
   const [achievementToast, setAchievementToast] = useState<{ name: string; icon: string } | null>(null);
+  const [scale, setScale] = useState(1);
 
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
 
   useEffect(() => {
+    const handleResize = () => {
+      const container = containerRef.current;
+      if (!container) return;
+      
+      const windowW = window.innerWidth;
+      const windowH = window.innerHeight - 150; // Leave space for UI elements
+      
+      const scaleW = windowW / CANVAS_W;
+      const scaleH = windowH / CANVAS_H;
+      const newScale = Math.min(1, scaleW, scaleH);
+      
+      setScale(newScale);
+    };
+
+    window.addEventListener('resize', handleResize);
+    handleResize();
+
     const canvas = canvasRef.current;
     if (!canvas) return;
     canvas.width = CANVAS_W;
@@ -33,7 +52,10 @@ export default function SphahBlastOrbit() {
     };
     engine.start();
     engineRef.current = engine;
-    return () => { engine.stop(); };
+    return () => { 
+      engine.stop();
+      window.removeEventListener('resize', handleResize);
+    };
   }, []);
 
   const startGame = useCallback((mode: GameMode, startLevel?: number) => {
@@ -89,7 +111,16 @@ export default function SphahBlastOrbit() {
         </a>
       </div>
 
-      <div className="relative" style={{ width: CANVAS_W, maxWidth: '100vw' }}>
+      <div 
+        ref={containerRef}
+        className="relative" 
+        style={{ 
+          width: CANVAS_W, 
+          height: CANVAS_H,
+          transform: `scale(${scale})`,
+          transformOrigin: 'top center'
+        }}
+      >
         {(gameState === 'playing' || gameState === 'paused') && gameData && (
           <HUD data={gameData} onPause={pause} onResume={resume} onQuit={handleQuitRequest} isPaused={gameState === 'paused'} />
         )}
@@ -98,13 +129,17 @@ export default function SphahBlastOrbit() {
           ref={canvasRef}
           className="block mx-auto rounded-lg"
           style={{
-            maxWidth: '100%',
-            aspectRatio: `${CANVAS_W}/${CANVAS_H}`,
+            width: '100%',
+            height: '100%',
             cursor: gameState === 'playing' ? 'none' : 'default',
           }}
         />
 
-        {engineRef.current?.boss && <BossComponent boss={engineRef.current.boss} />}
+        {engineRef.current?.boss && (
+          <div style={{ transform: 'scale(1)', transformOrigin: 'top left' }}>
+            <BossComponent boss={engineRef.current.boss} />
+          </div>
+        )}
 
         {gameState === 'menu' && <MenuOverlay onSelectMode={() => setGameState('modeSelect')} />}
         {gameState === 'modeSelect' && <ModeSelectOverlay onSelect={startGame} onSelectClassic={handleSelectClassic} onBack={() => { setGameState('menu'); if (engineRef.current) engineRef.current.state = 'menu'; }} />}
