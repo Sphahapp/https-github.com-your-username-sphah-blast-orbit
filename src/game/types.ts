@@ -34,6 +34,8 @@ export interface Ball {
   speed: number;
   trail: Vec2[];
   active: boolean;
+  boosted?: boolean;
+  paddleHits?: number;
 }
 
 export interface Paddle {
@@ -48,7 +50,7 @@ export interface Paddle {
   magnetBall: boolean;
 }
 
-export type PowerUpType = 'expand' | 'shrink' | 'multiball' | 'laser' | 'slow' | 'magnet' | 'life' | 'shield' | 'point';
+export type PowerUpType = 'expand' | 'shrink' | 'multiball' | 'laser' | 'slow' | 'magnet' | 'life' | 'shield';
 
 export interface PowerUp {
   x: number;
@@ -58,7 +60,6 @@ export interface PowerUp {
   w: number;
   h: number;
   active: boolean;
-  pointValue?: number;
 }
 
 export interface Particle {

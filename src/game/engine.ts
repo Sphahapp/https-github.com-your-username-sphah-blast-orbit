@@ -7,19 +7,19 @@ import { SFX, startMusic, stopMusic, pauseMusic, resumeMusic, startBossMusic, st
 import { getSelectedSkin, getSkinById, unlockSkin, PaddleSkin } from './skins';
 import { unlockAchievement } from './achievements';
 
-const POWERUP_TYPES: PowerUpType[] = ['expand', 'shrink', 'multiball', 'laser', 'slow', 'magnet', 'life', 'shield', 'point'];
+const POWERUP_TYPES: PowerUpType[] = ['expand', 'shrink', 'multiball', 'laser', 'slow', 'magnet', 'life', 'shield'];
 const POWERUP_COLORS: Record<PowerUpType, string> = {
   expand: '#00F2FF', shrink: '#FF3131', multiball: '#FF00E5',
   laser: '#FF3131', slow: '#39FF14', magnet: '#FFD700',
-  life: '#39FF14', shield: '#00F2FF', point: '#FFD700',
+  life: '#39FF14', shield: '#00F2FF',
 };
 const POWERUP_LABELS: Record<PowerUpType, string> = {
   expand: 'EXP', shrink: 'SHR', multiball: 'MUL',
   laser: 'LAS', slow: 'SLO', magnet: 'MAG',
-  life: '+1', shield: 'SHD', point: 'PTS',
+  life: '+1', shield: 'SHD',
 };
 const POWERUP_DURATION: Record<PowerUpType, number> = {
-  expand: 600, shrink: 400, multiball: 0, laser: 600, slow: 500, magnet: 600, life: 0, shield: 800, point: 0,
+  expand: 600, shrink: 400, multiball: 0, laser: 600, slow: 500, magnet: 600, life: 0, shield: 800,
 };
 
 export class SphahBlastOrbitEngine {
@@ -121,6 +121,8 @@ export class SphahBlastOrbitEngine {
       speed: baseSpeed,
       trail: [],
       active: true,
+      boosted: false,
+      paddleHits: 0,
     };
   }
 
@@ -343,7 +345,32 @@ export class SphahBlastOrbitEngine {
       // Wall collisions
       if (ball.x - ball.radius <= 0) { ball.x = ball.radius; ball.vx = Math.abs(ball.vx); }
       if (ball.x + ball.radius >= this.width) { ball.x = this.width - ball.radius; ball.vx = -Math.abs(ball.vx); }
-      if (ball.y - ball.radius <= 0) { ball.y = ball.radius; ball.vy = Math.abs(ball.vy); }
+      if (ball.y - ball.radius <= 0) { 
+        ball.y = ball.radius; 
+        ball.vy = Math.abs(ball.vy); 
+        
+        // Trigger speed boost if not already boosted
+        if (!ball.boosted) {
+          ball.boosted = true;
+          ball.paddleHits = 0;
+          ball.vx *= 1.5;
+          ball.vy *= 1.5;
+          
+          // Cap max speed
+          const currentSpeed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
+          const maxSpeed = 15;
+          if (currentSpeed > maxSpeed) {
+            ball.vx = (ball.vx / currentSpeed) * maxSpeed;
+            ball.vy = (ball.vy / currentSpeed) * maxSpeed;
+          }
+          this.spawnParticles(ball.x, ball.y, '#00F2FF', 10);
+          this.floatingTexts.push({
+            x: ball.x, y: ball.y + 20, text: 'FAST!', life: 40, maxLife: 40, color: '#00F2FF'
+          });
+        }
+        
+        SFX.brickHit();
+      }
 
       // Bottom
       if (ball.y + ball.radius >= this.height) {
@@ -364,10 +391,47 @@ export class SphahBlastOrbitEngine {
         ball.x >= this.paddle.x - ball.radius &&
         ball.x <= this.paddle.x + this.paddle.w + ball.radius
       ) {
+        // Handle boosted speed reset after 10 hits
+        if (ball.boosted) {
+          ball.paddleHits = (ball.paddleHits || 0) + 1;
+          if (ball.paddleHits >= 10) {
+            ball.boosted = false;
+            ball.paddleHits = 0;
+            // Restore normal speed
+            const currentSpeed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
+            const normalSpeed = 5 * (this.levels[this.data.level - 1]?.ballSpeedMult || 1);
+            ball.vx = (ball.vx / currentSpeed) * normalSpeed;
+            ball.vy = (ball.vy / currentSpeed) * normalSpeed;
+            
+            this.floatingTexts.push({
+              x: this.paddle.x + this.paddle.w / 2,
+              y: this.paddle.y - 40,
+              text: 'SPEED RESET',
+              life: 60,
+              maxLife: 60,
+              color: '#39FF14'
+            });
+          } else {
+            // Show remaining hits
+            this.floatingTexts.push({
+              x: this.paddle.x + this.paddle.w / 2,
+              y: this.paddle.y - 20,
+              text: `${10 - ball.paddleHits} HITS LEFT`,
+              life: 30,
+              maxLife: 30,
+              color: '#FFD700'
+            });
+          }
+        }
+
         const hitPos = (ball.x - this.paddle.x) / this.paddle.w; // 0-1
         const angle = -Math.PI / 6 - hitPos * (Math.PI * 2 / 3); // -30 to -150 degrees
-        ball.vx = Math.cos(angle) * ball.speed;
-        ball.vy = Math.sin(angle) * ball.speed;
+        
+        // Use current speed (boosted or reset)
+        const currentSpeed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
+        ball.vx = Math.cos(angle) * currentSpeed;
+        ball.vy = Math.sin(angle) * currentSpeed;
+        
         ball.y = this.paddle.y - ball.radius - 1;
         this.data.combo = 0;
         this.data.multiplier = 1;
@@ -674,31 +738,27 @@ export class SphahBlastOrbitEngine {
         this.floatingTexts.push({
           x: this.width / 2,
           y: this.height / 2,
-          text: '500 BRICKS! +1 LIFE',
-          life: 100,
-          maxLife: 100,
+          text: '1UP',
+          life: 60,
+          maxLife: 60,
           color: '#39FF14'
         });
       }
 
       this.data.combo++;
       
-      // Combo bonus: 2nd hit gives 1pt, 3rd gives 2pts, etc.
+      // Combo bonus: Directly add points to score instead of dropping items
       if (this.data.combo > 1) {
-        const pointsToDrop = this.data.combo - 1;
-        for (let i = 0; i < pointsToDrop; i++) {
-          const pointValue = Math.floor(Math.random() * 45) + 5; // Random points between 5 and 50
-          this.powerUps.push({
-            x: brick.x + Math.random() * brick.w,
-            y: brick.y,
-            vy: 2 + Math.random() * 2,
-            type: 'point',
-            w: 15,
-            h: 15,
-            active: true,
-            pointValue: pointValue
-          });
-        }
+        const bonusPoints = (this.data.combo - 1) * 10;
+        this.data.score += bonusPoints;
+        this.floatingTexts.push({
+          x: brick.x + brick.w / 2,
+          y: brick.y + brick.h / 2 - 15,
+          text: `+${bonusPoints} COMBO`,
+          life: 40,
+          maxLife: 40,
+          color: '#FFD700'
+        });
       }
 
       this.data.multiplier = Math.min(10, 1 + Math.floor(this.data.combo / 3));
@@ -740,7 +800,7 @@ export class SphahBlastOrbitEngine {
       }
 
       // Maybe drop powerup
-      if (Math.random() < 0.05) {
+      if (Math.random() < 0.1) {
         const type = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
         this.powerUps.push({
           x: brick.x + brick.w / 2 - 10,
@@ -785,6 +845,14 @@ export class SphahBlastOrbitEngine {
       case 'life':
         this.data.lives++;
         SFX.extraLife();
+        this.floatingTexts.push({
+          x: this.paddle.x + this.paddle.w / 2,
+          y: this.paddle.y - 20,
+          text: '1UP',
+          life: 60,
+          maxLife: 60,
+          color: '#39FF14'
+        });
         this.emitData();
         this.powerUpsCollectedThisLevel++;
         if (this.powerUpsCollectedThisLevel >= 5) this.tryAchievement('power_hungry');
@@ -796,19 +864,18 @@ export class SphahBlastOrbitEngine {
         this.paddle.hasMagnet = true;
         break;
       case 'slow':
+        // Reset boosted state and speed for all balls
+        for (const b of this.balls) {
+          if (b.boosted) {
+            b.boosted = false;
+            b.paddleHits = 0;
+            const currentSpeed = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+            const normalSpeed = 5 * (this.levels[this.data.level - 1]?.ballSpeedMult || 1);
+            b.vx = (b.vx / currentSpeed) * normalSpeed;
+            b.vy = (b.vy / currentSpeed) * normalSpeed;
+          }
+        }
         break;
-      case 'point':
-        const points = pu?.pointValue || 10;
-        this.data.score += points;
-        this.floatingTexts.push({
-          x: this.paddle.x + this.paddle.w / 2,
-          y: this.paddle.y - 20,
-          text: `+${points}`,
-          life: 40,
-          maxLife: 40,
-          color: '#FFD700'
-        });
-        return;
     }
 
     this.powerUpsCollectedThisLevel++;
@@ -1174,12 +1241,6 @@ export class SphahBlastOrbitEngine {
         ctx.font = 'bold 12px Orbitron';
         ctx.textAlign = 'center';
         ctx.fillText('♥', cx, cy + 4);
-        break;
-      case 'point':
-        ctx.font = 'bold 8px Orbitron';
-        ctx.textAlign = 'center';
-        const label = pu.pointValue ? `+${pu.pointValue}` : 'PTS';
-        ctx.fillText(label, cx, cy + 3);
         break;
     }
   }
